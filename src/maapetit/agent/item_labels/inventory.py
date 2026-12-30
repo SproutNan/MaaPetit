@@ -1,6 +1,6 @@
 """Offline collection and flower recognition. SPDX-License-Identifier: AGPL-3.0-only
 The swatches, bag glyphs and flower feature/digit methods are derived from
-MaaPetit client/src/utils/flowerHybrid.ts, agent/next/l2/backpack.py and
+MaaPetit client/src/utils/flowerHybrid.ts, agent/stack_digits.py and
 agent/flower_vision.py. No game interaction or background scanning.
 """
 

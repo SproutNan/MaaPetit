@@ -2,7 +2,7 @@
 
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 import cv2
@@ -202,3 +202,38 @@ def test_label_sources(group):
     for _, url, digest in sources:
         assert url.startswith("https://patchwiki.biligame.com/images/xbgd/")
         assert len(bytes.fromhex(digest)) == 32
+
+
+def test_resident_keeps_the_visible_grid_while_typing_but_hides_on_focus_loss():
+    # Feed a single slot, let Ctrl+D toggle the client, focus the search box
+    # for longer than the stale-frame timeout, then switch to another app.
+    worker = ResidentLabels(1, True)
+    worker.latest = (10.0, np.zeros((720, 1280, 3), np.uint8))
+    scanner = Mock(mode="S")
+    scanner.memory.unsaved = False
+    scanner.memory.flowers.counts = {"青月季株": 2}
+    scanner.read.return_value = ("area", [(70, 650, "青月季株")])
+    engine = Mock(complete=True)
+    window = Mock(paused=False, hover=False, conflicts=set(), editor=None)
+    window.active.side_effect = (True, True, False)
+
+    def pump(mode, pairs, clear):
+        assert mode == "S" and pairs
+        window.editor = 2 if window.pump.call_count == 2 else None
+        return window.pump.call_count == 1
+
+    window.pump.side_effect = pump
+    with (
+        patch.object(worker.stop, "wait", side_effect=[False, False, False, True]),
+        patch("maapetit.agent.item_labels.resident.time.monotonic", side_effect=[10.1, 11.0, 11.4]),
+        patch("maapetit.agent.item_labels.resident.report") as send,
+    ):
+        worker._serve(scanner, window, engine)
+    scanner.read.assert_called_once()
+    assert window.paint.call_count == 2
+    window.hide.assert_called_once()
+    assert [(p.args[0]["state"], p.args[0]["toggle"], p.args[0]["labels"]) for p in send.call_args_list] == [
+        ("S", 1, 1),
+        ("background", 1, 0),
+    ]
+    assert send.call_args.args[0]["stock"] == {"青月季株": 2}

@@ -45,7 +45,9 @@ def main() -> None:
     for group in ("plants", "seeds", "crops"):
         names, urls, hashes = zip(*manifest[group], strict=True)
         icons = [read_icon(url, digest, args.folders) for url, digest in zip(urls, hashes, strict=True)]
-        np.savez_compressed(args.output / f"label_{group}.npz", names=np.asarray(names), icons=np.stack(icons))
+        np.savez_compressed(
+            args.output / f"label_{group}.npz", names=np.asarray(names), icons=np.stack(icons)
+        )
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ import { CreatureCard } from './handbook/CreatureCard';
 import { CreatureAlbum } from './handbook/CreatureAlbum';
 import { albumKindLabel, albumKinds, compareAlbumSlots } from '@/utils/creatureAlbum';
 import { AlbumControls } from './handbook/AlbumControls';
+import { BagControls, BagLine, useBagEntry } from './living/BagControls';
+import { loadBagShelves } from '@/services/bagService';
 import { HandbookBatchMarkButton } from './handbook/HandbookBatchMarkButton';
 import { handbookCreatureDescription, handbookName, isVietnameseLanguage } from '@/utils/handbook';
 import {
@@ -370,6 +372,10 @@ export function CreatureWorkbenchModal({
     : members.filter((item) => isCreatureAvailableInSeason(item, currentSeason));
   const encounterIslets = creature ? isletsForCreature(creature.id) : [];
   const isCreatureTargeted = creature ? targetIds.includes(creature.id) : false;
+  const inBag = useBagEntry(creature?.id ?? null);
+  useEffect(() => {
+    if (open) void loadBagShelves();
+  }, [open]);
 
   function change<K extends keyof CreatureFilters>(key: K, value: CreatureFilters[K]) {
     if (key === 'time' || key === 'weather') {
@@ -474,6 +480,7 @@ export function CreatureWorkbenchModal({
             {creature.highlights.map((h) => localizeHighlight(h, language)).join(' · ')}
           </p>
         )}
+        <BagLine entry={inBag} />
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -640,7 +647,7 @@ export function CreatureWorkbenchModal({
           />
         ) : undefined
       }
-      actions={isPage ? <AlbumControls /> : undefined}
+      actions={isPage ? <><BagControls section="creatures" /><AlbumControls /></> : undefined}
     >
       {!isPage && detailContent ? (
         detailContent
