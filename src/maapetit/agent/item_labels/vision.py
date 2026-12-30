@@ -7,7 +7,14 @@ import json
 import cv2
 import numpy as np
 
-from maapetit.agent.living_icons import DISC_COLOURS, LIVING_SECTIONS, living_items
+from maapetit.agent.living_icons import (
+    DISC_COLOURS,
+    LIVING_SECTIONS,
+    _bag_list,
+    _icon,
+    goods_icons,
+    living_items,
+)
 from .inventory import CropPlants, Flowers, Seeds
 
 BASE = np.array([75, 83, 90])
@@ -335,8 +342,7 @@ def icons(root, living):
     for section, key in enumerate(LIVING_SECTIONS):
         items = living[key]
         for name, icon in zip(items.names, items.icons()):
-            if icon is not None:
-                yield name, section, icon
+            yield name, section, icon
     for fn in CUISINE_FILES:
         with np.load(root / "resource" / "data" / fn, allow_pickle=False) as pack:
             for name, image in zip(pack["names"], pack["icons"]):
@@ -357,9 +363,41 @@ def shrink(icon):
     return cv2.resize(icon, (SIDE, SIDE), interpolation=cv2.INTER_AREA)[USED]
 
 
-def prepare_icons(root, living):
+def label_groups(rows, crops):
+    groups = {"plants": [], "seeds": [], "crops": []}
+    crops = tuple(crops)
+    for number, name, _, shared in rows:
+        if shared and name.startswith("枯萎"):  # Same picture for different crops.
+            continue
+        if name.endswith("种子"):
+            groups["seeds"].append(name)
+        elif name.endswith(("株", "苗")) and name[:-1].endswith(crops):
+            groups["crops"].append(name)
+        elif number // 1000 in (50, 51) and name.removesuffix("幼苗").removesuffix("苗").endswith(
+            ("树", "丛", "迎客松", "仙人掌", "竹子", "灌木")
+        ):
+            groups["plants"].append(name)
+    return groups
+
+
+def group_icons(names, pictures, checkpoint):
+    # A partial reference bank can mistake similar variants for one another.
+    tiles = []
+    for name in names:
+        checkpoint()
+        icon = _icon(pictures.get(name))
+        if icon is None:
+            return [], None
+        tiles.append(cv2.resize(icon, (48, 48), interpolation=cv2.INTER_LINEAR))
+    if len(tiles) < 2:
+        return [], None
+    return names, np.stack(tiles)
+
+
+def prepare_icons(root, living, checkpoint):
     names, kinds, samples = [], [], []
     for name, kind, image in icons(root, living):
+        checkpoint()
         if image is None or image.ndim != 3 or image.shape[2] != 4:
             continue
         names.append(name)
@@ -369,20 +407,28 @@ def prepare_icons(root, living):
 
 
 class Matcher:
-    def __init__(self, root, *, living=None):
+    def __init__(self, root, *, living=None, goods=None, checkpoint=lambda: None):
+        self.checkpoint = checkpoint
+        checkpoint()
         if living is None:
             living = living_items()
         self.complete = all(group.complete for group in living.values())
-        self.names, self.kinds, self.atlas = prepare_icons(root, living)
+        self.names, self.kinds, self.atlas = prepare_icons(root, living, checkpoint)
         data = root / "resource/data"
         self.build_ids = np.flatnonzero(np.array(self.kinds) != 1)
         self.cache = {}
-        self.flowers = Flowers(root / "resource/data")
-        self.flowers.load_plants(data / "label_plants.npz")
-        self.seeds = Seeds(data / "label_seeds.npz")
-        self.crops = CropPlants(data / "label_crops.npz")
+        checkpoint()
+        self.flowers = Flowers(data)
         prices = json.loads((root / "resource" / "data" / "material_prices.json").read_text("utf8"))["items"]
         self.quality = {it["name"]: it["quality"] for it in prices if it.get("category") == "crop"}
+
+        groups = label_groups(_bag_list(data / "bag_items.json"), self.quality)
+        pictures = goods_icons() if goods is None else goods
+        trees, tiles = group_icons(groups["plants"], pictures, checkpoint)
+        self.flowers.load_plants(trees, tiles)
+        self.seeds = Seeds(*group_icons(groups["seeds"], pictures, checkpoint))
+        self.crops = CropPlants(*group_icons(groups["crops"], pictures, checkpoint))
+        self.complete = self.complete and bool(trees and self.seeds.names and self.crops.names)
 
     def matrix(self, ids, color):
         mat = np.empty((len(ids), self.atlas.shape[1] * 3), np.float32)
@@ -448,6 +494,7 @@ class Matcher:
             key = 0 if build else int(np.argmin(np.abs(DISC - c).sum(axis=1)))
             groups.setdefault(key, []).append(n)
         for key, indices in groups.items():
+            self.checkpoint()
             ids, mat, energy = self.index(DISC[key], build)
             samples = []
             for n in indices:
@@ -463,6 +510,7 @@ class Matcher:
             plants = self.flowers.plants(view, [slots[n] for n in uncertain], build)
             choices = {uncertain[p]: v for p, v in plants.items()}
             for n, scores in zip(indices, best):
+                self.checkpoint()
                 if n in choices and choices[n][1] > scores.max() + 0.025:
                     found[n] = choices[n][0]
                     continue

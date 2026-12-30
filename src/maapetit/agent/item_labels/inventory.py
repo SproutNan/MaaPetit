@@ -7,7 +7,6 @@ agent/flower_vision.py. No game interaction or background scanning.
 import json
 import os
 import time
-import zipfile
 
 import cv2
 import numpy as np
@@ -139,18 +138,17 @@ class Flowers:
             self.bank = f.T.copy()
             self.energy = np.square(f).sum(1)
 
-    def load_plants(self, pack):
+    def load_plants(self, trees, images):
         # Keep the full-resolution flower atlas for conservative retries.
         # The small bank checks nine alignments for all new cells in one pass.
         names = list(self.names)
         tiles = list(self.tiles)
-        if pack.is_file():
-            with np.load(pack, allow_pickle=False) as plants:
-                tree = plants["icons"].astype(np.float32)
-                alpha = tree[:, :, :, 3:] / 255
-                blended = tree[:, :, :, :3] * alpha + BASE * (1 - alpha)
-                tiles.extend(blended.astype(np.uint8))
-                names.extend(plants["names"].tolist())
+        if trees:
+            tree = images.astype(np.float32)
+            alpha = tree[:, :, :, 3:] / 255
+            blended = tree[:, :, :, :3] * alpha + BASE * (1 - alpha)
+            tiles.extend(blended.astype(np.uint8))
+            names.extend(trees)
         self.plant_names = names
         yy, xx = np.mgrid[:24, :24]
         keep = (yy >= 3) & (yy < 20) & (xx >= 3) & (xx < 21)
@@ -320,27 +318,18 @@ class Quantities:
 class CropPlants:
     """Secondary lookup for unrecognised live plants, never seed counts."""
 
-    def __init__(self, pack):
-        self.pack = pack
+    def __init__(self, names, images):
+        self.names = names
         self.refs = None
-
-    def identify(self, view, x, y, bg):
-        if self.refs is None:
-            if self.pack is None:
-                return None
-            try:
-                with np.load(self.pack, allow_pickle=False) as atlas:
-                    self.names = atlas["names"].tolist()
-                    icons = atlas["icons"].astype(np.float32)
-            except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
-                self.pack = None
-                return None
-            if len(self.names) < 2 or icons.shape != (len(self.names), 48, 48, 4):
-                self.pack = None
-                return None
+        if names:
+            icons = images.astype(np.float32)
             alpha = icons[:, :, :, 3:] / 255
             rgb = icons[:, :, :, :3] * alpha + BASE * (1 - alpha)
             self.refs = np.stack([self.core(t) for t in rgb.astype(np.uint8)])
+
+    def identify(self, view, x, y, bg):
+        if self.refs is None:
+            return None
         # Use the plant silhouette and fruit together, excluding the label,
         # lower right quantity and colour of the rarity disc.
         tint = bg.astype(float)
@@ -365,13 +354,11 @@ class CropPlants:
 class Seeds:
     """Read the emblem independently of the nearly identical bag or envelope."""
 
-    def __init__(self, pack):
-        self.names = []
-        if not pack.is_file():
+    def __init__(self, names, images):
+        self.names = names
+        if not names:
             return
-        with np.load(pack, allow_pickle=False) as atlas:
-            self.names = atlas["names"].tolist()
-            icons = atlas["icons"].astype(np.float32)
+        icons = images.astype(np.float32)
         alpha = icons[:, :, :, 3:] / 255
         tiles = (icons[:, :, :, :3] * alpha + np.array([196, 202, 203], np.float32) * (1 - alpha)).astype(
             np.uint8
@@ -416,7 +403,11 @@ class Seeds:
 
 
 class LocalOCR:
+    def __init__(self, checkpoint):
+        self.checkpoint = checkpoint
+
     def read(self, patch):
+        self.checkpoint()
         return read_line_label(patch, color=True, confidence=0.93).strip() if patch.size else ""
 
 
@@ -505,6 +496,21 @@ class GardenShop:
         return result
 
 
+def complete_totals(labels, read):
+    """A visible stack without a quantity invalidates that name for this sample."""
+    seen = {}
+    incomplete = set()
+    for x, y, name in labels:
+        qty = read(x, y, name)
+        if qty:
+            seen[name] = seen.get(name, 0) + qty
+        else:
+            incomplete.add(name)
+    for name in incomplete:
+        seen.pop(name, None)
+    return seen
+
+
 class FlowerScan:
     """Session-only stacks. Never inherit the shop's historical positives."""
 
@@ -563,12 +569,10 @@ class FlowerScan:
                 self.bag_reads[name] = (now, qty)
             self.moving = (mode, now, {})
         else:
-            seen = {}
-            for x, y, name in labels:
-                if name in self.plants:
-                    qty = read(view, x, y)
-                    if qty:
-                        seen[name] = seen.get(name, 0) + qty
+            seen = complete_totals(
+                (item for item in labels if item[2] in self.plants),
+                lambda x, y, _: read(view, x, y),
+            )
             prior = self.moving[2]
             self.store({n: q for n, q in seen.items() if prior.get(n) == q})
             self.moving = (mode, now, seen)
@@ -690,9 +694,10 @@ class FlowerScan:
 class Collection:
     """Last confirmed positive observations. A scan is never a complete inventory."""
 
-    def __init__(self, root, filename=None, seed=None):
+    def __init__(self, root, filename=None, seed=None, *, checkpoint=lambda: None):
+        self.checkpoint = checkpoint
         self.path = filename
-        self.ocr = LocalOCR()
+        self.ocr = LocalOCR(checkpoint)
         self.garden = GardenShop(self.ocr)
         self.counts = Quantities(root / "resource/data", self.ocr)
         self.known = {}
@@ -755,7 +760,12 @@ class Collection:
         if layout != self.previous_layout:
             if self.flowers:
                 read = self.counts.bag if mode == "B" else self.counts.build
-                self.flowers.scroll(view, mode, labels, read, time.monotonic() if now is None else now)
+
+                def read_moving(frame, x, y):
+                    self.checkpoint()
+                    return read(frame, x, y)
+
+                self.flowers.scroll(view, mode, labels, read_moving, time.monotonic() if now is None else now)
             self.reset()
             self.previous_layout = layout
             return
@@ -766,12 +776,13 @@ class Collection:
         stable = self.sample_time != 0
         self.sample_time = now
         read = self.counts.bag if mode == "B" else self.counts.build
-        seen = {}
-        for x, y, name in labels:
+
+        def read_stack(x, y, name):
+            self.checkpoint()
             key = (x, y, name)
             crop = view[y + 7 : y + 33, x - 6 : x + 33]
             cached = self.last_patch.get(key)
-            if cached is not None and np.array_equal(cached[0], crop) and cached[2] >= 2:
+            if cached is not None and cached[1] and cached[2] >= 2 and np.array_equal(cached[0], crop):
                 qty = cached[1]
             else:
                 qty = read(view, x, y)
@@ -780,9 +791,10 @@ class Collection:
                     qty,
                     1 if not cached or qty != cached[1] else cached[2] + 1,
                 )
-            if qty:
-                # Only stacks in the same frame may contribute to a sum.
-                seen[name] = seen.get(name, 0) + qty
+            return qty
+
+        seen = complete_totals(labels, read_stack)
+        self.checkpoint()
         changed = {n: q for n, q in seen.items() if q == self.previous.get(n) and self.known.get(n) != q}
         if self.flowers:
             self.flowers.update(view, mode, labels, seen, self.previous, stable)

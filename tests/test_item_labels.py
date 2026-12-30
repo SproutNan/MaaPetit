@@ -1,6 +1,9 @@
 """Resident inventory logic with synthetic frames, no game or network."""
 
+from concurrent.futures import Future
 import json
+from threading import Event, Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from pathlib import Path
@@ -14,6 +17,7 @@ from maapetit.agent.item_labels import vision as r
 from maapetit.agent.item_labels.session import Session, layouts
 from maapetit.agent.item_labels.resident import ResidentLabels
 from maapetit.agent.living_icons import living_items
+from maapetit.agent.task_control import TaskStopped
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,6 +73,35 @@ class FlowerScanTests(unittest.TestCase):
         self.memory.clear()
         self.assertFalse(self.scan.counts)
         self.assertTrue(self.scan.changed)
+
+    def test_partial_stack_never_replaces_full_total(self):
+        for mode, name in (("S", "粉月季株"), ("E", "青百合花苞"), ("B", "红向日葵种子")):
+            with self.subTest(mode=mode):
+                self.memory.clear()
+                self.read([(name, 99), (name, 7)], mode)
+                for missing in ([(name, 0), (name, 7)], [(name, 7), (name, 0)]):
+                    # One missing digit, both before and after a readable stack.
+                    for offset in (3, 8, 13, 19, 25):
+                        self.read(missing, mode, offset, repeats=1)
+                    self.assertEqual(self.scan.counts[name], 106)
+                    self.read(missing + [("床", 2)], mode, repeats=5)
+                    self.assertEqual(self.memory.known["床"], 2)
+                    self.assertEqual(self.memory.known[name], 106)
+                    self.assertEqual(self.scan.counts[name], 106)
+                self.read([(name, 98), (name, 6)], mode)
+                self.assertEqual(self.memory.known[name], 104)
+                self.assertEqual(self.scan.counts[name], 104)
+
+    def test_unreadable_duplicate_breaks_confirmation(self):
+        items = [("青百合株", 4), ("青百合株", 5)]
+        self.read(items, repeats=2)
+        self.read([items[0], ("青百合株", 0)], repeats=3)
+        self.read(items, repeats=1)
+        self.assertFalse(self.memory.known)
+        self.assertFalse(self.scan.counts)
+        self.read(items, repeats=1)
+        self.assertEqual(self.memory.known["青百合株"], 9)
+        self.assertEqual(self.scan.counts["青百合株"], 9)
 
     def test_closing_gap_and_offscreen(self):
         a, b, c, d = ("白百合株", 10), ("青百合花苞", 1), ("黄百合株", 3), ("红帝王花株", 2)
@@ -169,14 +202,15 @@ def test_native_and_tall():
 
 def test_no_living_pack(tmp_path):
     groups = living_items(pack=tmp_path / "missing.npz", icons=tmp_path)
-    engine = r.Matcher(ROOT, living=groups)
+    engine = r.Matcher(ROOT, living=groups, goods={})
     assert not engine.complete
     assert engine.card(np.full((720, 1280, 3), 230, np.uint8), 200.0, 200.0) is None
     session = Session(ROOT, None, engine, False)
     assert session.memory.flowers is None
     assert session.read(np.zeros((720, 1280, 3), np.uint8))[1] == []
-    assert "银杏树" in engine.flowers.plant_names
-    assert "黄百合种子" in engine.seeds.names
+    assert "青月季株" in engine.flowers.plant_names
+    assert "银杏树" not in engine.flowers.plant_names
+    assert not engine.seeds.names and not engine.crops.names
 
 
 def test_latest_frame_and_worker_failure():
@@ -192,16 +226,31 @@ def test_latest_frame_and_worker_failure():
         send.assert_called_once_with(None)
 
 
-@pytest.mark.parametrize("group", ["plants", "seeds", "crops"])
-def test_label_sources(group):
-    sources = json.loads((ROOT / "build/item-labels.lock.json").read_bytes())[group]
-    with np.load(ROOT / f"resource/data/label_{group}.npz", allow_pickle=False) as atlas:
-        assert atlas["names"].tolist() == [name for name, _, _ in sources]
-        assert atlas["icons"].shape == (len(sources), 48, 48, 4)
-        assert atlas["icons"].dtype == np.uint8
-    for _, url, digest in sources:
-        assert url.startswith("https://patchwiki.biligame.com/images/xbgd/")
-        assert len(bytes.fromhex(digest)) == 32
+def test_label_sources_share_the_backpack_catalogue():
+    data = ROOT / "resource/data"
+    crops = {
+        i["name"]
+        for i in json.loads((data / "material_prices.json").read_bytes())["items"]
+        if i.get("category") == "crop"
+    }
+    groups = r.label_groups(r._bag_list(data / "bag_items.json"), crops)
+    icons = json.loads((ROOT / "client/src/data/bagWikiIcons.json").read_bytes())
+    assert "银杏树" in groups["plants"] and "黄百合种子" in groups["seeds"]
+    assert "枯萎番茄株" not in groups["crops"]
+    for name, minimum in (("plants", 60), ("seeds", 80), ("crops", 123)):
+        assert len(set(groups[name]) & icons.keys()) >= minimum
+
+
+def test_icon_bank_interrupt_and_incomplete_group():
+    icon = np.zeros((53, 53, 4), np.uint8)
+    names = ["a", "b", "c"]
+    pictures = dict.fromkeys(names, icon)
+    assert r.group_icons(names, pictures, Mock())[1].shape == (3, 48, 48, 4)
+    checkpoint = Mock(side_effect=[None, TaskStopped("stop")])
+    with pytest.raises(TaskStopped):
+        r.group_icons(names, pictures, checkpoint)
+    assert checkpoint.call_count == 2
+    assert r.group_icons(names, {"a": icon}, Mock()) == ([], None)
 
 
 def test_resident_keeps_the_visible_grid_while_typing_but_hides_on_focus_loss():
@@ -215,25 +264,149 @@ def test_resident_keeps_the_visible_grid_while_typing_but_hides_on_focus_loss():
     scanner.read.return_value = ("area", [(70, 650, "青月季株")])
     engine = Mock(complete=True)
     window = Mock(paused=False, hover=False, conflicts=set(), editor=None)
-    window.active.side_effect = (True, True, False)
+    window.active.side_effect = (True, True, True, False)
+
+    def submit(fn, arg):
+        result = Future()
+        result.set_result(fn(arg))
+        return result
+
+    pool = Mock()
+    pool.submit.side_effect = submit
 
     def pump(mode, pairs, clear):
-        assert mode == "S" and pairs
-        window.editor = 2 if window.pump.call_count == 2 else None
-        return window.pump.call_count == 1
+        assert pairs
+        window.editor = 2 if window.pump.call_count == 3 else None
+        return window.pump.call_count == 2
 
     window.pump.side_effect = pump
     with (
-        patch.object(worker.stop, "wait", side_effect=[False, False, False, True]),
-        patch("maapetit.agent.item_labels.resident.time.monotonic", side_effect=[10.1, 11.0, 11.4]),
+        patch.object(worker.stop, "wait", side_effect=[False, False, False, False, True]),
+        patch("maapetit.agent.item_labels.resident.time.monotonic", side_effect=[10.05, 10.25, 11.0, 11.4]),
         patch("maapetit.agent.item_labels.resident.report") as send,
     ):
-        worker._serve(scanner, window, engine)
+        worker._serve(scanner, window, engine, pool)
     scanner.read.assert_called_once()
     assert window.paint.call_count == 2
-    window.hide.assert_called_once()
+    assert window.hide.call_count == 2
     assert [(p.args[0]["state"], p.args[0]["toggle"], p.args[0]["labels"]) for p in send.call_args_list] == [
+        ("waiting", 0, 0),
         ("S", 1, 1),
         ("background", 1, 0),
     ]
     assert send.call_args.args[0]["stock"] == {"青月季株": 2}
+
+
+@pytest.fixture
+def resident_harness(monkeypatch):
+    # Portable owner-thread tests, including Windows-only dependencies.
+    import sys
+    from maapetit.agent.item_labels import resident
+
+    window = Mock(paused=False, editor=None, conflicts=set(), hover=False)
+    window.pump.return_value = False
+    window.active.return_value = window.exists.return_value = True
+    scanner = Mock(mode="-")
+    scanner.memory.flowers = None
+    scanner.memory.unsaved = False
+    scanner.read.return_value = ("area", [])
+    closed = Event()
+    window.close.side_effect = closed.set
+    monkeypatch.setitem(
+        sys.modules, resident.__package__ + ".window", SimpleNamespace(Window=lambda h: window)
+    )
+    monkeypatch.setitem(sys.modules, "maapetit.agent.recipe_hint_window", Mock())
+    monkeypatch.setattr(resident, "Matcher", Mock(return_value=Mock(complete=True)))
+    monkeypatch.setattr(resident, "Session", Mock(return_value=scanner))
+    send = Mock()
+    monkeypatch.setattr(resident, "report", send)
+    return window, scanner, closed, send
+
+
+def test_blocked_recognition_releases_window_before_join_and_restart(resident_harness):
+    window, scanner, closed, send = resident_harness
+    entered, release = Event(), Event()
+
+    def blocked(frame):
+        entered.set()
+        assert release.wait(5)
+        return "area", [(10, 10, "银杏树")]
+
+    scanner.read.side_effect = blocked
+    worker = ResidentLabels(1, False)
+    worker.submit(np.zeros((20, 20, 3), np.uint8))
+    worker.start()
+    closer = Thread(target=worker.close)
+    try:
+        assert entered.wait(3)
+        closer.start()
+        assert closed.wait(1)
+        assert all(call.args[0] is not None for call in send.call_args_list)
+    finally:
+        release.set()
+        if closer.ident is not None:
+            closer.join(3)
+        else:
+            worker.close()
+    assert not closer.is_alive() and not worker.thread.is_alive()
+    window.paint.assert_not_called()
+    assert send.call_args.args == (None,)
+    closed.clear()
+    restart = ResidentLabels(1, False)
+    ready = Event()
+    window.pump.side_effect = lambda *args: ready.set()
+    restart.start()
+    try:
+        assert ready.wait(3)
+    finally:
+        restart.close()
+    assert closed.is_set() and window.close.call_count == 2
+
+
+def test_closed_game_and_task_stopped_keep_cancellation_semantics(resident_harness):
+    window, scanner, closed, _ = resident_harness
+    window.exists.return_value = False
+    worker = ResidentLabels(1, False)
+    worker.start()
+    try:
+        assert closed.wait(3)
+    finally:
+        worker.close()
+    with pytest.raises(TaskStopped):
+        worker.check()
+    window.exists.return_value = True
+    closed.clear()
+    error = TaskStopped("cancelled by controller")
+    scanner.read.side_effect = error
+    worker = ResidentLabels(1, False)
+    worker.submit(np.zeros((20, 20, 3), np.uint8))
+    worker.start()
+    try:
+        assert closed.wait(3)
+    finally:
+        worker.close()
+    with pytest.raises(TaskStopped) as info:
+        worker.check()
+    assert info.value is error
+
+
+def test_stop_during_atlas_loading_never_opens_window(resident_harness):
+    window, _, _, send = resident_harness
+    entered = Event()
+    worker = ResidentLabels(1, False)
+
+    def load(root, *, checkpoint):
+        entered.set()
+        assert worker.stop.wait(3)
+        checkpoint()
+        pytest.fail("atlas loading continued after cancellation")
+
+    with patch("maapetit.agent.item_labels.resident.Matcher", side_effect=load):
+        worker.start()
+        try:
+            assert entered.wait(3)
+        finally:
+            worker.close()
+    assert not worker.thread.is_alive()
+    assert not window.mock_calls
+    send.assert_called_once_with(None)

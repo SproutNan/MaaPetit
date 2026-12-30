@@ -13,6 +13,7 @@ from maapetit.agent.recipe_hint_window import (
     destroy,
     foreground,
     g,
+    game_exists,
     get_rect,
     set_position,
     to_screen,
@@ -189,7 +190,10 @@ class Window:
         self.hotkeys(mode, pairs)
         msg = t.MSG()
         toggle = False
-        while peek(c.byref(msg), None, 0, 0, 1):
+        # Yield to the stop check even under continuous input.
+        for _ in range(64):
+            if not peek(c.byref(msg), None, 0, 0, 1):
+                break
             if msg.message == 0x312 and msg.hWnd == self.layer.hwnd:
                 key = chr(msg.wParam)
                 if foreground() != self.game or key not in self.keys:
@@ -220,6 +224,9 @@ class Window:
         if self.editor and foreground() != self.editor:
             self.finish_search()
         return toggle
+
+    def exists(self):
+        return game_exists(self.game)
 
     def active(self):
         hwnd = foreground()

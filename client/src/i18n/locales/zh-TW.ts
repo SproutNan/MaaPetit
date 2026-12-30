@@ -2704,7 +2704,7 @@ export default {
       keys: 'Ctrl+Alt+H 切換懸停，Ctrl+Alt+N 暫停或恢復。搜尋 /clear 並按 Enter 可清空圖鑑和配對紀錄。',
       saveError: '無法儲存圖鑑，請檢查資料目錄權限。',
       conflict: '快速鍵衝突',
-      missing: '家具或服飾圖示不完整。下載後請重新啟動常駐輔助。',
+      missing: '背包物品圖示不完整。下載後請重新啟動常駐輔助。',
     },
     title: '常駐輔助',
     compactOn: '常駐輔助·開 ({{count}})',

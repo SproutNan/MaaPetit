@@ -32,17 +32,25 @@ When you are playing *Petit Planet* manually instead of running a task queue, sw
 
 ## Item labels and flower pairs
 
-On Windows desktop, choose your options under **Resident Assist → Gathering & Activities** and start Resident Assist. Both options default to off. Use windowed mode and turn off unrelated helpers if you only want labels. Open **Label status** at the bottom right in MaaPetit to download missing furniture and clothing icons shared with the backpack scanner. Restart Resident Assist after downloading.
+On Windows desktop, choose your options under **Resident Assist → Gathering & Activities** and start Resident Assist. Both options default to off. Use windowed mode and turn off unrelated helpers if you only want labels. Open **Label status** at the bottom right in MaaPetit to download the six-tab icon pack shared with the backpack scanner. Restart Resident Assist after downloading. The pack supplies furniture, clothing, trees, seeds and crop icons. The overlay skips incomplete planting groups. Bud and flower plant labels remain available.
 
 - Names follow the Build strip, expanded grid and backpack. Buds and plants use their flower colors. Picked blooms are excluded from pairing. In Build, press `Ctrl+F` to search names, Enter to keep highlights, or Esc in the search box to clear them. The backpack retains its own search.
 - With the game in front, `Ctrl+Alt+H` switches to hover mode and `Ctrl+Alt+N` pauses or resumes labels. The status panel shows capture state, label count, missing icons, shortcut conflicts and save errors.
-- Hold the inventory still for a second or two. Glenn’s purchase dialogue and available gardening seed cards show the last confirmed positive quantity. A blank means no usable record. Counts can be stale after placing or consuming items. Characters using the same data folder share `config/item-labels-collection.json`. Type `/clear` in Build search and press Enter to erase both collection and session counts.
+- Hold the inventory still for a second or two. Glenn’s purchase dialogue and available gardening seed cards show the last confirmed positive quantity. A blank means no usable record. Counts can be stale after placing or consuming items. If a visible stack is unreadable, the overlay keeps the last confirmed total for that item. Characters using the same data folder share `config/item-labels-collection.json`. Type `/clear` in Build search and press Enter to erase both collection and session counts.
 
 **Flower pairs** also enables labels. Browse flower seeds in the regular backpack, then buds and plants in Build. Pick a family in the bottom-right panel in MaaPetit. Press `Ctrl+D` in Build to toggle this client panel. Scanning continues while collapsed. The example uses sample counts.
 
 ![Resident flower pair table](../../../images/item-labels-dark.png)
 
 Each row is independent, ordered by result quality from gold to blue. **Now** counts plants and buds. **With seeds** also includes seeds. A same-color cross takes two of that color. A dash indicates missing observations. Low stacks are checked again when they disappear. Confirmed depletion counts as zero and pending stacks are excluded. Offscreen changes can be missed. Revisit the items to refresh. Pair counts expire with the session and stay separate from the flower planner.
+
+These examples show the Windows overlay rendered during a replay of game captures. The player ID is masked. Shop counts come from the backpack shown here.
+
+![Build labels by flower color](../../../images/item-labels-build.jpg)
+
+![Seed labels in the backpack](../../../images/item-labels-bag.jpg)
+
+![Stock on gardening cards](../../../images/item-labels-garden.jpg)
 
 ## Auto-Dialogue Choice Protection
 

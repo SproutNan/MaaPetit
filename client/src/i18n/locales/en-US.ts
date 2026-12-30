@@ -2748,7 +2748,7 @@ export default {
       keys: 'Ctrl+Alt+H toggles hover mode. Ctrl+Alt+N pauses or resumes. Enter /clear in search to erase collection and pair records.',
       saveError: 'Cannot save. Check data folder permissions.',
       conflict: 'Hotkey conflict',
-      missing: 'Missing furniture or clothing icons. Restart Resident Assist after downloading.',
+      missing: 'Missing backpack item icons. Restart Resident Assist after downloading.',
     },
     title: 'Resident Assist',
     compactOn: 'Assist · ON ({{count}})',

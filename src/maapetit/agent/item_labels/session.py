@@ -45,8 +45,9 @@ def layouts(w, h):
 
 
 class Session:
-    def __init__(self, root: Path, path: Path | None, engine, pairs: bool):
-        self.memory = Collection(root, path)
+    def __init__(self, root: Path, path: Path | None, engine, pairs: bool, *, checkpoint=lambda: None):
+        self.checkpoint = checkpoint
+        self.memory = Collection(root, path, checkpoint=checkpoint)
         if pairs:
             self.memory.flowers = FlowerScan(engine.flowers)
         self.tracker = Tracker(engine, self.memory)
@@ -69,6 +70,7 @@ class Session:
             candidates.remove(self.preferred)
             candidates.insert(0, self.preferred)
         for area in candidates:
+            self.checkpoint()
             view = area.sample(frame)
             extra = area.height - 720
             tags = None
@@ -94,6 +96,7 @@ class Session:
                 self.tracker.reset()
                 return area, tags
             tags = self.tracker.track(view, mode, extra)
+            self.checkpoint()
             self.memory.observe(view, mode, tags, now)
             return area, tags
         self.suspend()

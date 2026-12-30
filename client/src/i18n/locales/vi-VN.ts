@@ -2623,7 +2623,7 @@ export default {
       keys: 'Ctrl+Alt+H đổi chế độ trỏ chuột, Ctrl+Alt+N tạm dừng hoặc tiếp tục. Nhập /clear rồi nhấn Enter để xóa dữ liệu vật phẩm và lai hoa.',
       saveError: 'Không lưu được. Kiểm tra quyền ghi thư mục dữ liệu.',
       conflict: 'Phím tắt trùng',
-      missing: 'Thiếu biểu tượng nội thất hoặc trang phục. Sau khi tải, khởi động lại trợ lý thường trú.',
+      missing: 'Thiếu biểu tượng vật phẩm trong túi. Sau khi tải, khởi động lại trợ lý thường trú.',
     },
     title: 'Hỗ trợ thường trú',
     compactOn: 'Hỗ trợ · BẬT ({{count}})',

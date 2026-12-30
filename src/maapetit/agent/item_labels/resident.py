@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
 from threading import Event, Lock, Thread
@@ -9,6 +10,7 @@ import time
 
 from maapetit.agent.client_events import _write_event_line
 from maapetit.agent.runtime_paths import data_directory
+from maapetit.agent.task_control import TaskStopped
 from maapetit.paths import app_root
 
 from .session import Session
@@ -40,16 +42,20 @@ class ResidentLabels:
             self.latest = (time.monotonic(), frame)
 
     def check(self):
+        if isinstance(self.failure, TaskStopped):
+            raise self.failure
         if self.failure:
             raise RuntimeError("物品名识别已停止，请检查图标包和窗口设置") from self.failure
 
     def close(self):
         self.stop.set()
         if self.thread.ident is not None:
-            self.thread.join(timeout=2)
-        if self.thread.is_alive():
-            logging.warning("物品名识别正在结束上一次图像处理")
+            self.thread.join()
         report(None)
+
+    def _checkpoint(self):
+        if self.stop.is_set():
+            raise TaskStopped("物品名识别已停止。")
 
     def _run(self):
         try:
@@ -57,60 +63,104 @@ class ResidentLabels:
             from maapetit.agent.recipe_hint_window import configure_dpi, restore_dpi
 
             root = app_root()
-            engine = Matcher(root)
+            engine = Matcher(root, checkpoint=self._checkpoint)
+            self._checkpoint()
             path = data_directory(root) / "config/item-labels-collection.json"
-            scanner = Session(root, path, engine, self.pairs)
+            scanner = Session(root, path, engine, self.pairs, checkpoint=self._checkpoint)
             if self.stop.is_set():
                 return
             dpi = configure_dpi()
             try:
-                window = Window(self.hwnd)
-                try:
-                    self._serve(scanner, window, engine)
-                finally:
-                    window.close()
+                # Never wait for native OCR with a live HWND or a registered
+                # shortcut. Only the owner thread touches the Win32 objects.
+                with ThreadPoolExecutor(max_workers=1, thread_name_prefix="label-scan") as pool:
+                    window = Window(self.hwnd)
+                    try:
+                        self._serve(scanner, window, engine, pool)
+                    finally:
+                        self.stop.set()
+                        window.close()
             finally:
                 restore_dpi(dpi)
+        except TaskStopped as exc:
+            self.failure = exc
         except Exception as exc:
             self.failure = exc
             logging.exception("物品名浮窗异常")
 
-    def _serve(self, scanner, window, engine):
+    def _serve(self, scanner, window, engine, pool):
         memory = scanner.memory
         last = None
         published = fresh = 0.0
         toggle = 0
-        view = None
+        view = pending = None
+        mode = scanner.mode
+        discard = clear = False
+        unsaved = memory.unsaved
+        stock = memory.flowers.counts.copy() if memory.flowers else None
+
+        def request_clear():
+            nonlocal clear
+            clear = True
+
+        def scan(incoming):
+            stamp, frame = incoming
+            self._checkpoint()
+            area, tags = scanner.read(frame)
+            return stamp, (area, (frame.shape[1], frame.shape[0]), tags)
+
         while not self.stop.wait(0.012):
+            if not window.exists():
+                raise TaskStopped("游戏窗口已关闭。")
             now = time.monotonic()
-            if window.pump(scanner.mode, self.pairs, memory.clear):
+            if window.pump(mode, self.pairs, request_clear):
                 toggle += 1
-            with self.lock:
-                incoming, self.latest = self.latest, None
             focused = window.active()
-            if not focused or window.paused:
-                view = None
-            elif window.editor:
-                # The controller no longer has focus. Filter the last visible
-                # labels as the user types, without observing another frame.
-                pass
-            elif incoming is not None:
-                fresh, frame = incoming
-                if frame is None:
-                    view = None
+            visible = focused and not window.paused
+            # The scanner and its mutable collection belong exclusively to
+            # the worker until result() completes. Paint the last snapshot
+            # in the meantime, including while the search field has focus.
+            if pending is not None and pending.done():
+                stamp, result = pending.result()
+                pending = None
+                if not discard and not clear and not window.editor:
+                    fresh, view, mode = stamp, result, scanner.mode
+                unsaved = memory.unsaved
+                stock = memory.flowers.counts.copy() if memory.flowers else None
+            # Keep at most one waiting frame behind a slow recognition.
+            with self.lock:
+                incoming = self.latest
+                if not visible or window.editor or (incoming is not None and incoming[1] is None):
+                    self.latest = incoming = None
+                    if not visible or not window.editor:
+                        discard = True
+                elif pending is None:
+                    self.latest = None
                 else:
-                    area, tags = scanner.read(frame)
-                    view = area, (frame.shape[1], frame.shape[0]), tags
+                    incoming = None
+            if discard or clear:
+                view = None
+                mode = "-"
             if not window.editor and now - fresh > 0.55:
                 view = None
-            if view is None or self.stop.is_set():
-                if scanner.mode != "-":
+                mode = "-"
+            if pending is None:
+                if clear:
+                    memory.clear()
+                    clear = False
+                    stock = {} if memory.flowers else None
+                    unsaved = memory.unsaved
+                if view is None and scanner.mode != "-":
                     scanner.suspend()
+                discard = False
+                if incoming is not None:
+                    pending = pool.submit(scan, incoming)
+            if view is None or self.stop.is_set():
                 window.hide()
             else:
                 area, size, tags = view
-                window.paint(area, size, scanner.mode, tags, engine.flowers.colors)
-            self.interval = 0.04 if scanner.mode != "-" else 0.20
+                window.paint(area, size, mode, tags, engine.flowers.colors)
+            self.interval = 0.04 if mode != "-" else 0.20
             if self.stop.is_set() or now - published < 0.16:
                 continue
             state = (
@@ -120,17 +170,17 @@ class ResidentLabels:
                 if not focused
                 else "waiting"
                 if view is None
-                else scanner.mode
+                else mode
             )
             packet = dict(
                 state=state,
                 toggle=toggle,
                 labels=len(view[2]) if view else 0,
                 complete=engine.complete,
-                unsaved=memory.unsaved,
+                unsaved=unsaved,
                 keys=sorted(window.conflicts),
                 hover=window.hover,
-                stock=memory.flowers.counts.copy() if memory.flowers else None,
+                stock=stock,
             )
             if packet != last or now - published >= 3:
                 report(packet)

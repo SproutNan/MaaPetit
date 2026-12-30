@@ -1,4 +1,4 @@
-"""Shared read-only access to the optional furniture and clothing packs."""
+"""Shared read-only access to the optional backpack icon pack."""
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
@@ -21,6 +21,7 @@ from maapetit.paths import app_root
 # colour is always taken from the picture (``shimmer``).
 DISC_COLOURS = np.array(((196, 202, 203), (186, 184, 137), (162, 128, 155), (66, 167, 205), (225, 190, 194)), np.float32)
 
+BAG_LIST = app_root() / "resource" / "data" / "bag_items.json"
 LIVING_LIST = app_root() / "resource" / "data" / "living_items.json"
 LIVING_ALIKE = app_root() / "resource" / "data" / "living_alike.json"
 # The BWIKI has these icons under another name than the handbook has the item.
@@ -144,6 +145,20 @@ def _single_icons(folder: Path) -> dict[str, Path]:
     if folder.is_dir():
         found.update((path.stem, path) for path in folder.glob("*.png"))
     return found
+
+
+@cache
+def _bag_list(path: Path) -> tuple[tuple[int, str, int, int], ...]:
+    return tuple((int(number), str(name), int(quality), int(shared))
+                 for number, name, quality, shared in json.loads(path.read_bytes()))
+
+
+def goods_icons(pack: Path | None = None, icons: Path | None = None) -> dict[str, bytes | Path]:
+    """Use the goods section of the installed pack, with the client's single-icon fallback."""
+    packed = _installed(pack or living_pack())
+    goods: dict[str, bytes | Path] = {**_single_icons(icons or client_icons())}
+    goods.update((name, image) for (section, name), image in packed.items() if section == "goods" and image)
+    return goods
 
 
 def living_items(listed: Path = LIVING_LIST, pack: Path | None = None, icons: Path | None = None,

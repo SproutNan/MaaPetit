@@ -2705,7 +2705,7 @@ export default {
       keys: 'Ctrl+Alt+H 切换悬停，Ctrl+Alt+N 暂停或恢复。在查找框输入 /clear 并回车可清空图鉴和配对记录。',
       saveError: '无法保存图鉴，请检查数据目录写入权限。',
       conflict: '快捷键冲突',
-      missing: '家具或服饰图标不完整。下载后请重启常驻辅助。',
+      missing: '背包物品图标不完整。下载后请重启常驻辅助。',
     },
     title: '常驻辅助',
     compactOn: '常驻辅助·开 ({{count}})',
