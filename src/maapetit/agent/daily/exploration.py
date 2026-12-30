@@ -509,6 +509,8 @@ class Exploration(Runtime):
                 self.log(message)
             return None
         self._last_frame_size_error = None
+        if getattr(self, "_labels_due", False):
+            self._labels_frame = frame
         self.frame_viewport = viewport
         session = active_session()
         self._viewport_generation = session.generation if session is not None else None
@@ -854,6 +856,17 @@ class Exploration(Runtime):
         footprints_on = self._feature_enabled("MaaPetit_Assist_Footprints", False)
         encyclopedia_on = self._feature_enabled("MaaPetit_Assist_Encyclopedia", False)
         harvest_stats_on = self._feature_enabled("MaaPetit_Assist_HarvestStats", True)
+        labels = None
+        pairs_on = self._feature_enabled("MaaPetit_Assist_FlowerPairs", False)
+        if pairs_on or self._feature_enabled("MaaPetit_Assist_ItemLabels", False):
+            import sys
+            from maapetit.agent.navigation.controller import is_win32_controller_info
+            info = self.controller.info
+            if sys.platform == "win32" and is_win32_controller_info(info):
+                from maapetit.agent.item_labels.resident import ResidentLabels
+                labels = ResidentLabels(info["hwnd"], pairs_on)
+            else:
+                self.log("物品名浮窗仅支持 Windows 游戏窗口。")
         fertilizer_on = self._feature_enabled("MaaPetit_Assist_FertilizerReminder", False)
         if not any((
             dialogue_on,
@@ -871,6 +884,7 @@ class Exploration(Runtime):
             encyclopedia_on,
             harvest_stats_on,
             fertilizer_on,
+            labels is not None,
         )):
             self.log("未开启任何辅助功能，常驻助手已退出。")
             return True
@@ -1026,6 +1040,7 @@ class Exploration(Runtime):
             encyclopedia_on,
             harvest_stats_on,
             fertilizer_on,
+            labels is not None,
         )):
             return False
 
@@ -1102,6 +1117,8 @@ class Exploration(Runtime):
         if harvest_stats_on:
             enabled_desc.append("常驻收获统计（被动记录钓鱼 / 赶海 / 捕虫与焕彩）")
         fertilizer = None
+        if labels:
+            enabled_desc.append("物品名与花卉配对" if pairs_on else "物品名浮窗")
         if fertilizer_on:
             from maapetit.agent.fertilizer import FertilizerWatcher
             fertilizer = FertilizerWatcher(self)
@@ -1157,6 +1174,8 @@ class Exploration(Runtime):
         if fertilizer:
             intervals["fertilizer"] = fertilizer.interval
             cooldowns["fertilizer"] = fertilizer.interval
+        if labels:
+            intervals["labels"] = cooldowns["labels"] = labels.interval
         schedule = PeriodicSchedule(intervals, cooldowns, now=now)
 
         advances = 0
@@ -1236,6 +1255,8 @@ class Exploration(Runtime):
                 jump_prompt_missing_streak = 0
 
             while not self.stopped:
+                if labels:
+                    labels.check()
                 if not adapter.window_alive():
                     raise GameWindowClosed("连接的游戏窗口已经关闭。")
                 if adapter.minimized():
@@ -1347,10 +1368,19 @@ class Exploration(Runtime):
                     continue
 
                 capture_started = wall_time.monotonic()
+                if labels:
+                    self._labels_due = "labels" in due and foreground
+                    self._labels_frame = None
                 frame = self._capture_assist()
                 # The rhythm session clock: the clock of the game audio blocks, at 0.1 ms or
                 # better (``time.monotonic`` moves in 15.6 ms steps on Windows).
                 frame_ts = wall_time.perf_counter()
+                if labels and "labels" in due:
+                    labels.submit(self._labels_frame if frame is not None else None)
+                    self._labels_frame = None
+                    self._labels_due = False
+                    schedule.intervals["labels"] = labels.interval if foreground else .50
+                    schedule.checked("labels", wall_time.monotonic())
                 if fertilizer and ("fertilizer" in due or fertilizer.sampler is not None):
                     if frame is None or not foreground or not adapter.foreground():
                         fertilizer.reset()
@@ -2414,6 +2444,8 @@ class Exploration(Runtime):
             return True
 
         try:
+            if labels:
+                labels.start()
             if rhythm_on and rhythm_audio_on:
                 rhythm_audio = self._open_rhythm_audio()
             if session is not None:
@@ -2424,6 +2456,10 @@ class Exploration(Runtime):
             self.log("游戏窗口已关闭，自动对话已暂停等待重连。")
             return True
         finally:
+            if labels:
+                labels.close()
+                self._labels_frame = None
+                self._labels_due = False
             if rhythm_audio is not None:
                 try:
                     rhythm_audio.stop()

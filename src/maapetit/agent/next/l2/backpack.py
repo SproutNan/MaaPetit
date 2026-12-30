@@ -27,6 +27,7 @@ from maapetit.agent.task_control import TaskStopped
 from maapetit.agent.zh_text import normalize_zh_ocr
 
 from .album import uniform_picture
+from maapetit.agent.stack_digits import GLYPHS, GLYPH_SIZE, TEMPLATES as _GLYPHS
 from .cooking_ingredients import quantity_has_digit
 from .cooking_inventory import DetectionFailed, StaleBudget, shown_count
 from .item_pictures import CELL
@@ -98,20 +99,6 @@ _RING = (_far < 28 ** 2) & (_far > 24 ** 2)
 _around = np.hypot(*np.mgrid[-34:35, -34:35])
 _SELECTED = (_around > 30.5) & (_around < 32.5)
 
-# Digits as the game draws them on a stack: 9x13 px in 16 shades, 0 darkest.
-GLYPHS = {
-    "0": "ccccccccdcc988acceda31129dfc505505cfa13ab22bf905bc30ae805bc40ae914bb31afb317704cfd811119efdc9669dffdeeeeefffeffffffff",
-    "1": "ccccddcccccca9cdcdc85239ddab52019dd9ca9319dcaddb419dc9cdb419dc9cdb419dcccdb419ddacdb529ddacdc99bddccdddddddeccccccdef",
-    "2": "789bcccccaa878bcdda63215bdba767318dacbcc717dcdddb628ddcdb725cdddb625adddb50269bdd9201337cdb88888adddddddddeeccccccdef",
-    "3": "accccccccccbaabddcc73225addb655307dccbcc716dbddb733addcca4139deddcb824cfc9ab813bea423216dfc85457cefddccddeffcccefffff",
-    "4": "bbcdccddcbccca9cddccc922bddcca401adddb6332bddc93752bdda448529de7124204ae9655315becccc63aefdddda9cefccddddeffcccefffff",
-    "5": "78abbbbaaaa88889bcc810115bcc803779ddc80489bddc812216cddb898219ecccdc508ec979711aec721106cfcb9779cefcddddefffcccefffff",
-    "6": "b7788abaaa8bba9bcc8a95349ceba3368bdfc616abdefb325449dfa214404cfa229a21beb428922bfc822216dfcc9667cefbddddefffcefffffff",
-    "7": "dddddcddddaaaaaacec633324bec877404cfddcd717dfdcdc32befccd915dffcdc529effcda24cfffdd617dfffdd97cefffdeedeffffeffffffff",
-    "8": "cccccccccdc9768cdcc910106ceb506602bec615714cfca20107dfb624524bfb22ac518eb3067208ec711105cfdca879dffcceeeffffcefffffff",
-    "9": "ccccccccdccb9abdddc93114adeb305405cea12aa22aea217600aec601201aedc97614cfdcb9418efc94216cffda669cfffddddeffffeffffffff",
-}
-GLYPH_SIZE = (9, 13)
 DIGIT_Y, SINGLE_X, PAIR_X = 16.5, 19.5, (14.5, 21.8)  # from the disc's centre
 # Of 594 digits on recordings every one fitted its own shape best; numbers read right scored 0.79
 # or more (a 1 beside another 1, 0.75), artwork alone 0.70 at most: below ``NO_GLYPH`` there is none.
@@ -122,14 +109,6 @@ DOUBTFUL_NUMBER = 0.9, 0.7  # of one that may be artwork; the second where somet
 # for nearly all artwork.
 NEAR, NEAR_GLYPH = 4, 0.72
 SHEET_COLUMNS, SHEET_ROWS = 10, 5  # of the picture kept of cells that could not be named
-
-
-def _glyph(shades: str) -> Frame:
-    width, height = GLYPH_SIZE
-    return np.array([int(shade, 16) for shade in shades], np.float32).reshape(height, width)
-
-
-_GLYPHS = {digit: _glyph(shades) for digit, shades in GLYPHS.items()}
 
 
 @dataclass(frozen=True, eq=False)

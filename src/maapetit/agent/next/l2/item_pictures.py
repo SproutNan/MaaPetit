@@ -23,16 +23,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from maapetit.agent.img_types import Frame
+from maapetit.agent.living_icons import DISC_COLOURS
 
 Mask = NDArray[np.bool_]
 
 CELL = 64  # one backpack cell, its disc's centre in the middle
 FORMAT = 1  # of the kept files; files of another format are not used
 
-# The disc behind an item, by quality 1 to 5 (white, blue, purple, gold, shimmering), BGR. The
-# last one runs through pale colours all the time: its value here only stands for them, the real
-# colour is always taken from the picture (``shimmer``).
-DISC_COLOURS = np.array(((196, 202, 203), (186, 184, 137), (162, 128, 155), (66, 167, 205), (225, 190, 194)), np.float32)
 QUALITIES = range(1, len(DISC_COLOURS) + 1)
 SHIMMER = 5
 DISC_DELTA = 12  # the four still colours were never further off than 3; the fifth is 20 or more away

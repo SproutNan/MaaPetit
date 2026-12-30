@@ -14,6 +14,8 @@ When you are playing *Petit Planet* manually instead of running a task queue, sw
 
 | Feature | Group | Default | Behavior |
 | --- | --- | --- | --- |
+| **Item labels** | Gathering & Activities | Disabled | Windows Build and bag labels, search and shop quantities |
+| **Flower pairs** | Gathering & Activities | Disabled | Includes item labels and shows pairs per flower family in the client |
 | **Auto-Dialogue** | Exploration & Interaction | Enabled | Switches to high-frequency polling when dialogue opens, presses the advance key, handles choice pills per your strategy, and returns to low-frequency idle polling once dialogue closes |
 | **Auto-Pickup** | Exploration & Interaction | Disabled | Presses the Interact key on enabled `[F]` prompts for drops, weeds, shells, dew, flowers, or mature crops without talking to Neighbors or triggering furniture |
 | **Auto-Jump** | Exploration & Interaction | Disabled | Presses `Space` when the yellow jump indicator appears on the right near low obstacles or bushes |
@@ -27,6 +29,20 @@ When you are playing *Petit Planet* manually instead of running a task queue, sw
 | **Cooking Assist** | Gathering & Activities | Disabled | Activates only after starting cooking at a stove: presses `Esc` in stage 1 to skip the cutscene, rapidly clears stage 2 dish/mastery screens (including Great Success and Failed), and clicks a safe bottom blank area with cursor restoration on stage 3 *Item Obtained* so `Esc` never exits the stove menu |
 | **Footprints Auto-Claim** | UI Auto-Claim | Disabled | Runs zero OCR during normal gameplay; when you open Loomix Footprints manually, flips through and claims completed *Permanent* milestones and *Daily* lap rewards, then leaves the page open |
 | **Auto-Claim Omnidex Rewards** | UI Auto-Claim | Disabled | Runs zero OCR during normal gameplay; when you open Omnidex manually, switches tabs marked with orange gift badges and claims completed rewards and milestones, then leaves the page open |
+
+## Item labels and flower pairs
+
+On Windows desktop, choose your options under **Resident Assist → Gathering & Activities** and start Resident Assist. Both options default to off. Use windowed mode and turn off unrelated helpers if you only want labels. Open **Label status** at the bottom right in MaaPetit to download missing furniture and clothing icons shared with the backpack scanner. Restart Resident Assist after downloading.
+
+- Names follow the Build strip, expanded grid and backpack. Buds and plants use their flower colors. Picked blooms are excluded from pairing. In Build, press `Ctrl+F` to search names, Enter to keep highlights, or Esc in the search box to clear them. The backpack retains its own search.
+- With the game in front, `Ctrl+Alt+H` switches to hover mode and `Ctrl+Alt+N` pauses or resumes labels. The status panel shows capture state, label count, missing icons, shortcut conflicts and save errors.
+- Hold the inventory still for a second or two. Glenn’s purchase dialogue and available gardening seed cards show the last confirmed positive quantity. A blank means no usable record. Counts can be stale after placing or consuming items. Characters using the same data folder share `config/item-labels-collection.json`. Type `/clear` in Build search and press Enter to erase both collection and session counts.
+
+**Flower pairs** also enables labels. Browse flower seeds in the regular backpack, then buds and plants in Build. Pick a family in the bottom-right panel in MaaPetit. Press `Ctrl+D` in Build to toggle this client panel. Scanning continues while collapsed. The example uses sample counts.
+
+![Resident flower pair table](../../../images/item-labels-dark.png)
+
+Each row is independent, ordered by result quality from gold to blue. **Now** counts plants and buds. **With seeds** also includes seeds. A same-color cross takes two of that color. A dash indicates missing observations. Low stacks are checked again when they disappear. Confirmed depletion counts as zero and pending stacks are excluded. Offscreen changes can be missed. Revisit the items to refresh. Pair counts expire with the session and stay separate from the flower planner.
 
 ## Auto-Dialogue Choice Protection
 
