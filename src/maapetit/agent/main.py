@@ -45,10 +45,10 @@ import maapetit.agent.action.glenn_sell
 import maapetit.agent.action.inland_lake_fishing
 import maapetit.agent.action.pond_route
 import maapetit.agent.action.island_map
-import maapetit.agent.action.item_labels
 import maapetit.agent.action.map_player_locate
 import maapetit.agent.action.minimap_goto
 import maapetit.agent.action.motion_calibrate_action
+import maapetit.agent.action.music_play
 import maapetit.agent.action.npc_chat
 import maapetit.agent.action.open_meteors
 import maapetit.agent.action.recipe_explore
@@ -58,11 +58,13 @@ import maapetit.agent.action.shop_item_scan
 import maapetit.agent.action.star_visit
 import maapetit.agent.action.start_game
 import maapetit.agent.action.tree_chopping
+import maapetit.agent.action.tree_chopping_pickup
 import maapetit.agent.next.wiring.album_scan  # refactored edition (maapetit.agent.next)
 import maapetit.agent.next.wiring.bag_scan  # refactored edition (maapetit.agent.next)
 import maapetit.agent.next.wiring.cooking_inventory_scan  # refactored edition (maapetit.agent.next)
 import maapetit.agent.next.wiring.cooking_recipe_scan  # refactored edition (maapetit.agent.next)
 import maapetit.agent.next.wiring.cooking_auto_cook  # refactored edition (maapetit.agent.next)
+import maapetit.agent.next.wiring.cooking_value_cook  # refactored edition (maapetit.agent.next)
 import maapetit.agent.recognition.ui_template
 
 

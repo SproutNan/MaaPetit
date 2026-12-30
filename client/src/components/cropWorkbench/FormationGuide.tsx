@@ -7,10 +7,10 @@ import { useCropLabels } from './useCropLabels';
 export type FormationId = keyof typeof formations;
 
 const formations = {
-  giant: ['crop', 'crop', 'crop', 'crop', 'center', 'crop', 'crop', 'crop', 'crop'],
-  alien: ['other', 'crop', 'other', 'crop', 'other', 'crop', 'other', 'crop', 'other'],
-  king: ['giant', 'alien', 'empty', 'seed', 'seed', 'empty', 'giant', 'alien', 'empty'],
-  radiant: ['color', 'color', 'color', 'color', 'king', 'giantShort', 'color', 'alienShort', 'color'],
+  giant: ['empty', 'empty', 'empty', 'empty', 'center', 'crop', 'empty', 'crop', 'crop'],
+  alien: ['other', 'other', 'other', 'crop', 'center', 'crop', 'other', 'other', 'other'],
+  king: ['empty', 'empty', 'empty', 'empty', 'seed', 'giant', 'empty', 'alien', 'empty'],
+  radiant: ['color', 'color', 'color', 'color', 'king', 'giantShort', 'color', 'alienShort', 'empty'],
 } as const;
 
 export function FormationGuide({ selectedCrop, selectedMutant, formationId, onSelect }: {
@@ -78,6 +78,7 @@ export function FormationGuide({ selectedCrop, selectedMutant, formationId, onSe
         {formations[formationId].map((cell, i) => (
           <div
             key={i}
+            data-mp-tooltip={cell === 'seed' || cell === 'king' ? t('cropWorkbench.cellPendingTip') : undefined}
             className={clsx(
               'aspect-square rounded-lg border flex items-center justify-center text-xs font-bold text-center px-1 text-text-primary',
               cell === 'empty' ? 'border-dashed border-border bg-bg-secondary/50 text-text-secondary'

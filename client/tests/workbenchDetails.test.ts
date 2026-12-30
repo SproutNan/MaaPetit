@@ -294,6 +294,67 @@ describe('workbench detail navigation', () => {
     expect(holder.elements('button').filter((entry) => entry.getAttribute('data-collect-icon') !== null).length).toBeGreaterThan(1);
   });
 
+  it('renders legal 2+1 king, empty-4th-tile radiant, and alternating-row alien formations', async () => {
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose }));
+    const tooltipCells = () => dom.document.body.elements('div').filter((entry) =>
+      entry.getAttribute('data-mp-tooltip') === i18n.t('cropWorkbench.cellPendingTip'),
+    );
+
+    await click(button(i18n.t('cropWorkbench.formKing')));
+    const pendingCells = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.cellPending'));
+    expect(pendingCells).toHaveLength(1);
+    expect(tooltipCells().map(text)).toEqual([i18n.t('cropWorkbench.cellPending')]);
+    const giantCells = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.cellGiant'));
+    const alienCells = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.cellAlien'));
+    const emptyCells = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.cellEmpty'));
+    expect(giantCells).toHaveLength(1);
+    expect(alienCells).toHaveLength(1);
+    expect(emptyCells).toHaveLength(6);
+    expect([...giantCells, ...alienCells, ...emptyCells].every((entry) => entry.getAttribute('data-mp-tooltip') === null)).toBe(true);
+
+    await click(button(i18n.t('cropWorkbench.formRadiant')));
+    expect(tooltipCells().map(text)).toEqual([i18n.t('cropWorkbench.cellKingShort')]);
+    const radiantEmpty = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.cellEmpty'));
+    expect(radiantEmpty).toHaveLength(1);
+    const radiantGrid = radiantEmpty[0].parentNode as WorkbenchElement;
+    const radiantTexts = radiantGrid.elements('div').map(text);
+    expect(radiantTexts).toHaveLength(9);
+    expect(radiantTexts[4]).toBe(i18n.t('cropWorkbench.cellKingShort'));
+    expect(radiantTexts[5]).toBe(i18n.t('cropWorkbench.cellGiantShort'));
+    expect(radiantTexts[7]).toBe(i18n.t('cropWorkbench.cellAlienShort'));
+    expect(radiantTexts[8]).toBe(i18n.t('cropWorkbench.cellEmpty'));
+
+    await click(button(i18n.t('cropWorkbench.formAlien')));
+    const otherCells = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.otherCropShort'));
+    expect(otherCells).toHaveLength(6);
+    const alienGrid = otherCells[0].parentNode as WorkbenchElement;
+    const alienCellsText = alienGrid.elements('div').map(text);
+    expect(alienCellsText).toHaveLength(9);
+    expect(alienCellsText.slice(0, 3)).toEqual(Array(3).fill(i18n.t('cropWorkbench.otherCropShort')));
+    expect(alienCellsText.slice(6, 9)).toEqual(Array(3).fill(i18n.t('cropWorkbench.otherCropShort')));
+
+    await click(button(i18n.t('cropWorkbench.formGiant')));
+    const giantEmpty = dom.document.body.elements('div').filter((entry) => text(entry) === i18n.t('cropWorkbench.cellEmpty'));
+    expect(giantEmpty).toHaveLength(5);
+    const giantGrid = giantEmpty[0].parentNode as WorkbenchElement;
+    const giantCellsText = giantGrid.elements('div').map(text);
+    expect(giantCellsText).toHaveLength(9);
+    expect(giantCellsText.slice(0, 4)).toEqual(Array(4).fill(i18n.t('cropWorkbench.cellEmpty')));
+    expect(giantCellsText[6]).toBe(i18n.t('cropWorkbench.cellEmpty'));
+  });
+
+  it('shows a legal 2×2 layout with an empty 4th tile in CropHandbookDetail step 2', async () => {
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
+    await click(button(/^小麦$/));
+    const emptySlots = dom.document.body.elements('div').filter((entry) => entry.getAttribute('data-crop-empty-slot') === 'true');
+    expect(emptySlots).toHaveLength(1);
+    expect(text(emptySlots[0])).toBe(i18n.t('cropWorkbench.cellEmpty'));
+    expect(emptySlots[0].className).toContain('rounded-lg');
+    const grid = emptySlots[0].parentNode as WorkbenchElement;
+    expect(grid.className).toContain('w-fit');
+    expect(grid.className).toContain('grid-cols-2');
+  });
+
   it('folds the fruit index and level roadmap into the crop page', async () => {
     await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
     // No separate index tab any more: its progress, forms and level roadmap sit above the cards.
@@ -469,14 +530,23 @@ describe('crop workbench navigation', () => {
   });
 
   it('dismisses the album sync portal when another page replaces the workbench', async () => {
+    setLanguage('en-US');
     const page = (open: boolean) => React.createElement(CropWorkbenchModal, {
       open, onClose, variant: 'page', initialTab: 'handbook', jumpSeq: 0,
     });
     const syncDialog = () => dom.document.body.elements('div')
       .find(entry => entry.getAttribute('data-testid') === 'album-sync-dialog');
     await render(page(true));
-    await click(buttons().find(entry => entry.getAttribute('data-testid') === 'album-sync-trigger')!);
+    const trigger = buttons().find(entry => entry.getAttribute('data-testid') === 'album-sync-trigger')!;
+    const badges = () => dom.document.body.elements('span')
+      .filter(entry => entry.getAttribute('data-game-language') === 'required');
+    expect(badges()).toHaveLength(1);
+    expect(trigger.contains(badges()[0])).toBe(false);
+    await click(trigger);
     expect(syncDialog()).toBeDefined();
+    expect(badges().some(entry => syncDialog()!.contains(entry))).toBe(true);
+    expect(buttons().find(entry => entry.getAttribute('data-testid') === 'album-sync-start')!
+      .getAttribute('disabled')).toBeNull();
     await render(page(false));
     expect(syncDialog()).toBeUndefined();
     await escape();
@@ -939,7 +1009,18 @@ describe('starsea creature references', () => {
 });
 
 describe('creature planner workbench navigation', () => {
+  it('pins the full scenario even when the winter catalog hides targets', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+    await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose }));
+    expect(button('全部地区 (255)')).toBeDefined();
+    await click(button(i18n.t('handbook.pinCurrentScenario')));
+    await click(button(/^刷取规划/));
+    const metric = dom.document.body.elements('dt').find((el) => text(el) === i18n.t('handbook.compareMetricPool'));
+    expect(metric?.parentNode?.textContent).toContain('317');
+  });
+
   it('plans co-occurring bycatch from creature detail and pins plans in modal variant', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await render(React.createElement(CreatureWorkbenchModal, {
       open: true, onClose, initialCreatureId: '41009',
@@ -994,20 +1075,123 @@ describe('creature planner workbench navigation', () => {
 });
 
 describe('creature album layout', () => {
+  const view = (name: 'creatureAlbum' | 'list' | 'grid') =>
+    click(buttons().find((b) => b.getAttribute('aria-label') === i18n.t(`handbook.${name}`))!);
+  const pagination = () => dom.document.body.elements('nav')[0].textContent;
+
+  it('refreshes the local season and page at midnight and on reopen', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 1, 28, 23, 59, 58, 750).getTime());
+    const timer = vi.spyOn(window, 'setTimeout');
+    const page = (open: boolean) => render(React.createElement(CreatureWorkbenchModal, { open, onClose, variant: 'page' }));
+    await page(true);
+    const body = dom.document.body;
+    expect(body.textContent).toContain('当前季节：冬');
+    expect(buttons().some((item) => item.getAttribute('role') === 'switch' ||
+      /当前季节|活跃季节/.test(item.getAttribute('aria-label') ?? ''))).toBe(false);
+    await click(button(i18n.t('handbook.next')));
+    expect(pagination()).toContain('2 / 8');
+    clock.mockReturnValue(new Date(2026, 2, 1).getTime());
+    const tick = timer.mock.calls.find(([, delay]) => delay === 1_250)![0] as () => void;
+    await React.act(async () => tick());
+    expect(body.textContent).toContain('当前季节：春');
+    expect(button('全部地区 (282)')).toBeDefined();
+    expect(pagination()).toContain('1 / 8');
+    await page(false);
+    clock.mockReturnValue(new Date(2026, 6, 15).getTime());
+    await page(true);
+    expect(body.textContent).toContain('当前季节：夏');
+    expect(button('全部地区 (257)')).toBeDefined();
+    clock.mockReturnValue(new Date(2026, 8, 1).getTime());
+    await React.act(async () => { dom.document.dispatchEvent(new WorkbenchEvent('visibilitychange')); });
+    expect(body.textContent).toContain('当前季节：秋');
+    expect(button('全部地区 (210)')).toBeDefined();
+    expect(pagination()).toContain('1 / 6');
+  });
+
+  it('updates collection links on rollover without changing full set progress', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 1, 28).getTime());
+    await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, initialCreatureId: '41059' }));
+    const progress = () => dom.document.body.elements('progress')
+      .find((el) => el.getAttribute('aria-label') === i18n.t('handbook.collection'));
+    expect(progress()?.getAttribute('max')).toBe('20');
+    expect(buttons().some((el) => text(el).includes('红钻吸鳅'))).toBe(false);
+    clock.mockReturnValue(new Date(2026, 2, 1).getTime());
+    await React.act(async () => { dom.document.dispatchEvent(new WorkbenchEvent('visibilitychange')); });
+    expect(buttons().some((el) => text(el).includes('红钻吸鳅'))).toBe(true);
+    expect(progress()?.getAttribute('max')).toBe('20');
+  });
+
+  it('updates the pool summary, paged layouts and original album slots together', { timeout: 20_000 }, async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+    await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
+    const body = dom.document.body;
+    expect(body.textContent).toContain(i18n.t('handbook.poolSummary', { total: 255, missing: 255, rare: 68, avgPrice: 75 }));
+    expect(body.elements('article')).toHaveLength(36);
+    expect(pagination()).toContain('1 / 8');
+    for (let i = 1; i < 8; i++) await click(button(i18n.t('handbook.next')));
+    expect(pagination()).toContain('8 / 8');
+    expect(body.elements('article')).toHaveLength(3);
+    await view('list');
+    expect(body.elements('article').filter((row) => row.getAttribute('data-creature-list-row'))).toHaveLength(3);
+    await click(button(/^当前时段可遇/));
+    await click(button(i18n.t('handbook.resetFilters')));
+    expect(pagination()).toContain('1 / 8');
+    expect(body.textContent).toContain('当前季节：冬');
+    await view('creatureAlbum');
+    expect(body.elements('nav')).toHaveLength(0);
+    expect(body.elements('details')).toHaveLength(24);
+    expect(body.elements('article')).toHaveLength(255);
+    expect(body.textContent).not.toContain('红钻吸鳅');
+    expect(button('13蛇仔鱼')).toBeDefined(); // slot 12 is rain-only
+    expect(body.elements('details').find((group) => text(group).includes('蛇仔鱼'))?.textContent).toContain('0 / 20');
+  });
+
+  it('follows the server clock only while the current-time filter is selected', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 28, 7, 59)); // 15:59 CN
+    const timer = vi.spyOn(window, 'setTimeout');
+    const current = () => button(/^当前时段可遇/);
+    const visibleTimes = () => new Set(dom.document.body.elements('article')
+      .map((card) => creatureById.get(card.getAttribute('data-creature-card')!)?.time));
+    try {
+      await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
+      expect(current().getAttribute('aria-pressed')).toBe('false');
+      await click(current());
+      expect(current().getAttribute('aria-pressed')).toBe('true');
+      expect(visibleTimes()).toEqual(new Set(['day', 'all']));
+
+      clock.mockReturnValue(Date.UTC(2026, 11, 28, 8));
+      const tick = timer.mock.calls.find(([, delay]) => delay === 60_000)![0] as () => void;
+      await React.act(async () => tick());
+      expect(visibleTimes()).toEqual(new Set(['night', 'all']));
+      expect(text(current())).toContain('夜晚');
+      await click(current());
+      expect(visibleTimes()).toEqual(new Set(['day', 'night', 'all']));
+      await click(current());
+      await click(button(i18n.t('handbook.resetFilters')));
+      expect(current().getAttribute('aria-pressed')).toBe('false');
+      expect(visibleTimes()).toEqual(new Set(['day', 'night', 'all']));
+    } finally {
+      clock.mockRestore();
+      timer.mockRestore();
+    }
+  });
+
   it('switches layouts, marks collection progress and opens details from a game slot', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
     await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
     await click(buttons().find((b) => b.getAttribute('aria-label') === i18n.t('handbook.creatureAlbum'))!);
-    expect(dom.document.body.elements('details')).toHaveLength(27);
+    expect(dom.document.body.elements('details')).toHaveLength(24);
     expect(dom.document.body.elements('nav')).toHaveLength(0);
     expect(button(i18n.t('handbook.albumDetailed')).getAttribute('aria-pressed')).toBe('true');
     const card = (id: string) => dom.document.body.elements('article').find((entry) => entry.getAttribute('data-creature-card') === id)!;
     expect(text(card('43070'))).toContain(`${i18n.t('handbook.labels.winter')} · ${i18n.t('handbook.labels.day')} · ${i18n.t('handbook.labels.snow')}`);
-    expect(text(card('41009'))).toContain(`${i18n.t('handbook.whereShort.home')} · ${i18n.t('handbook.labels.lowlake')}`);
+    expect(card('41009')).toBeUndefined();
+    expect(text(card('41013'))).toContain(`${i18n.t('handbook.whereShort.home')} · ${i18n.t('handbook.labels.lowlake')}`);
     expect(text(card('41104'))).toContain(i18n.t('handbook.labels.gold'));
     expect(text(card('41104'))).toContain(`${i18n.t('handbook.labels.yearRound')} · ${i18n.t('handbook.labels.allDay')}`);
     expect(text(card('41104'))).toContain(i18n.t('handbook.coinsAmount', { price: 152 }));
     await click(button(i18n.t('album.star')));
-    expect(dom.document.body.elements('details')).toHaveLength(7);
+    expect(dom.document.body.elements('details')).toHaveLength(6);
     const first = dom.document.body.elements('details')[0];
     expect(text(first)).toContain('浪潮涌岸·沐雪');
     const mark = buttons().find((b) => b.getAttribute('aria-label') === `${i18n.t('handbook.markOwned')} · 拟海螯虾`)!;
@@ -1094,12 +1278,14 @@ describe('starsea bountiful chests', () => {
 });
 
 describe('neighbor gift tags', () => {
-  it('opens the full item list from a tag card and keeps plain cards for tags without a list', async () => {
+  it('opens the full item list from every tag card', async () => {
     await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' }));
     const tagButtons = buttons().filter((entry) => entry.getAttribute('data-gift-tag'));
-    expect(tagButtons.map((entry) => entry.getAttribute('data-gift-tag'))).toEqual(['黑色', '白色', '拖鞋']);
+    expect(tagButtons.map((entry) => entry.getAttribute('data-gift-tag'))).toEqual(['黑色', '白色', '含水果', '拖鞋', '辣椒']);
+    // The data gives no count for this one, and that is not zero.
+    expect(tagButtons[2].textContent).not.toMatch(/\d/);
 
-    await click(tagButtons[2]);
+    await click(tagButtons[3]);
     const peek = dom.document.body.elements('div').find((entry) => entry.getAttribute('data-gift-tag-peek') === '拖鞋');
     expect(peek).toBeDefined();
     expect(text(peek!)).toContain('简单人字拖');

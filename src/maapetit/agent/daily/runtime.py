@@ -24,7 +24,7 @@ from maapetit.agent.game_view import (
 )
 from maapetit.agent.message_log import write_message
 from maapetit.agent.model_metrics import run_with_metrics
-from maapetit.agent.navigation.controller import ForegroundInput, Win32ForegroundInput, adapt_controller, create_foreground_input, scroll_controller, swipe_controller
+from maapetit.agent.navigation.controller import ForegroundInput, MAX_WAIT_SECONDS, Win32ForegroundInput, adapt_controller, create_foreground_input, scroll_controller, swipe_controller
 from maapetit.agent.navigation.models import NavigationError
 from maapetit.agent.task_control import TaskStopped, active_session, task_time
 from maapetit.agent.telemetry import record_perf_sample
@@ -210,8 +210,10 @@ class Runtime:
             return session.stopped()
         return bool(self.context.tasker.stopping)
 
-    def check_stopped(self) -> None:
-        if self.stopped:
+    def check_stopped(self, *, fresh: bool = False) -> None:
+        """``fresh`` asks again instead of going by the answer the session keeps for a moment."""
+        session = active_session() if fresh else None
+        if session.stopped(fresh=True) if session is not None else self.stopped:
             raise TaskStopped("任务已停止。")
 
     def _sync_session_background(self) -> None:
@@ -295,6 +297,10 @@ class Runtime:
             job.wait()
             frame = self.controller.cached_image if job.succeeded else None
         elapsed_ms = (_wall_time.perf_counter() - t0) * 1000.0
+        if frame is None or frame.size == 0:
+            # A stop cancels the screenshot under way: that is no missing picture. The kept answer
+            # may be from just before the stop.
+            self.check_stopped(fresh=True)
         if session is not None and stop_on_bad_frame:
             viewport, valid_frame = session.parse_frame(frame)
         else:
@@ -800,6 +806,44 @@ class Runtime:
         adapter = self._foreground_input()
         with adapter.pressed_many(keys):
             yield adapter
+
+    def play_key_timeline(self, actions: Sequence[tuple[int, str, str]]) -> None:
+        """Play a sorted sequence of ``(at_ms, 'down' | 'up', key_name)`` events."""
+        if not actions:
+            return
+        self._sync_session_background()
+        adapter = self._foreground_input()
+        bindings = {key: parse_key(key) for _, _, key in actions}
+        for key, binding in bindings.items():
+            if binding.kind != "key":
+                raise ValueError(f"Unsupported non-key binding for music timeline: {key}")
+        held: set[int] = set()
+        origin = _wall_time.monotonic()
+        try:
+            for at_ms, kind, key in actions:
+                target_s = at_ms / 1000.0
+                remaining = target_s - (_wall_time.monotonic() - origin)
+                while remaining > MAX_WAIT_SECONDS:
+                    adapter.wait(MAX_WAIT_SECONDS)
+                    remaining = target_s - (_wall_time.monotonic() - origin)
+                if remaining > 0:
+                    adapter.wait(remaining)
+                code = bindings[key].code
+                if kind == "down":
+                    # Track before pressing so a failed or interrupted down is still released.
+                    held.add(code)
+                    adapter.press_key(code)
+                elif kind == "up":
+                    adapter.release_key(code)
+                    held.discard(code)
+        finally:
+            for code in list(held):
+                try:
+                    adapter.release_key(code)
+                except Exception:
+                    pass
+                finally:
+                    held.discard(code)
 
     def ocr(
         self,
