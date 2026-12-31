@@ -138,7 +138,7 @@ pub(crate) fn agent_entry(instance: &str, stream: &str, batch: &str) -> Option<V
     let line = if batch.contains(LABELS) {
         filtered = batch
             .lines()
-            .filter(|line| !line.trim_start().starts_with(LABELS))
+            .filter(|line| !line.contains(LABELS))
             .collect::<Vec<_>>()
             .join("\n");
         if filtered.is_empty() {
@@ -232,7 +232,7 @@ mod tests {
     fn label_snapshots_never_enter_trace_even_in_mixed_batches() {
         let mut trace = Trace::default();
         let private = "__MAAPETIT_LABELS_V1__";
-        let only = format!("{private}null\r\n  {private}truncated");
+        let only = format!("{private}null\r\n  {private}truncated\njoined{private}private-data");
         assert!(agent_entry("a", "stdout", &only).is_none());
         let batch = format!("before\r\n{private}{}\r\nafter\n{only}", "花".repeat(3000));
         trace.append(agent_entry("a", "mixed", &batch).unwrap());

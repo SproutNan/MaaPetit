@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { consumeLabelLines, labelSnapshot } from '@/services/itemLabels';
-import { labelFamilies, pairCount, pairRoutes } from '@/utils/labelPairs';
-import { getFlowerQualityIndex, getFlowerZhDisplayName } from '@/utils/flowerHybrid';
+import { labelFamilies, pairCount, pairRoutes } from '@/features/assist/labelPairs';
+import { FLOWER_FAMILIES, getFamilyRecipes, getFlowerQualityIndex, getFlowerZhDisplayName } from '@/catalog/flowerHybrid';
 
 const prefix = '__MAAPETIT_LABELS_V1__';
 
@@ -24,6 +24,7 @@ describe('resident flower observations', () => {
     expect(consumeLabelLines('before\n' + prefix + JSON.stringify(packet) + '\nafter')).toBe('before\nafter');
     expect(labelSnapshot()).toEqual(packet);
     consumeLabelLines(prefix + '{');
+    expect(consumeLabelLines('kept\r\npartial output' + prefix + 'null\r\nnext')).toBe('kept\nnext');
     expect(labelSnapshot()).toEqual(packet);
     consumeLabelLines(prefix + 'null');
     expect(labelSnapshot()).toBeNull();
@@ -56,8 +57,8 @@ describe('resident flower observations', () => {
     }
   });
 
-  it('counts all 49 routes in descending quality without reserving shared parents', () => {
-    expect(labelFamilies).toHaveLength(13);
+  it('counts all planner routes plus the trial cross in descending quality without reserving shared parents', () => {
+    expect(labelFamilies.map(family => family.id)).toContain('petunia');
     let count = 0;
     for (const { id } of labelFamilies) {
       let prior = 3;
@@ -79,7 +80,8 @@ describe('resident flower observations', () => {
         count++;
       }
     }
-    expect(count).toBe(49);
+    const plannerCount = FLOWER_FAMILIES.reduce((sum, family) => sum + getFamilyRecipes(family.id).length, 0);
+    expect(count).toBe(plannerCount + 1);
   });
 
   it('distinguishes a missing, uncertain, depleted and replenished stack', () => {

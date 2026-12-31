@@ -58,7 +58,8 @@ export function consumeLabelLines(batch: string) {
   return batch
     .split(/\r?\n/)
     .filter(line => {
-      if (!line.startsWith(prefix)) return true;
+      if (!line.includes(prefix)) return true;
+      if (!line.startsWith(prefix)) return false;
       if (line.length < 16384) {
         try {
           const data = JSON.parse(line.slice(prefix.length));

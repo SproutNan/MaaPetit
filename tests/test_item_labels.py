@@ -12,11 +12,12 @@ import cv2
 import numpy as np
 import pytest
 
-from maapetit.agent.item_labels.inventory import Collection, FlowerScan, Flowers
-from maapetit.agent.item_labels import vision as r
-from maapetit.agent.item_labels.session import Session, layouts
-from maapetit.agent.item_labels.resident import ResidentLabels
-from maapetit.agent.living_icons import living_items
+from maapetit.agent.action.assist.item_labels.inventory import Collection, FlowerScan, Flowers
+from maapetit.agent.action.assist.item_labels import vision as r
+from maapetit.agent.action.assist.item_labels.session import Session, layouts
+from maapetit.agent.action.assist.item_labels.resident import ResidentLabels
+from maapetit.agent.shared.item_lists import listed_items, living_items
+from maapetit.agent.navigation.models import GameWindowClosed
 from maapetit.agent.task_control import TaskStopped
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,7 +222,7 @@ def test_latest_frame_and_worker_failure():
     worker.failure = ValueError("bad pack")
     with pytest.raises(RuntimeError):
         worker.check()
-    with patch("maapetit.agent.item_labels.resident.report") as send:
+    with patch("maapetit.agent.action.assist.item_labels.resident.report") as send:
         worker.close()
         send.assert_called_once_with(None)
 
@@ -233,7 +234,7 @@ def test_label_sources_share_the_backpack_catalogue():
         for i in json.loads((data / "material_prices.json").read_bytes())["items"]
         if i.get("category") == "crop"
     }
-    groups = r.label_groups(r._bag_list(data / "bag_items.json"), crops)
+    groups = r.label_groups(listed_items(data / "bag_items.json"), crops)
     icons = json.loads((ROOT / "client/src/data/bagWikiIcons.json").read_bytes())
     assert "银杏树" in groups["plants"] and "黄百合种子" in groups["seeds"]
     assert "枯萎番茄株" not in groups["crops"]
@@ -282,8 +283,8 @@ def test_resident_keeps_the_visible_grid_while_typing_but_hides_on_focus_loss():
     window.pump.side_effect = pump
     with (
         patch.object(worker.stop, "wait", side_effect=[False, False, False, False, True]),
-        patch("maapetit.agent.item_labels.resident.time.monotonic", side_effect=[10.05, 10.25, 11.0, 11.4]),
-        patch("maapetit.agent.item_labels.resident.report") as send,
+        patch("maapetit.agent.action.assist.item_labels.resident.time.monotonic", side_effect=[10.05, 10.25, 11.0, 11.4]),
+        patch("maapetit.agent.action.assist.item_labels.resident.report") as send,
     ):
         worker._serve(scanner, window, engine, pool)
     scanner.read.assert_called_once()
@@ -301,7 +302,7 @@ def test_resident_keeps_the_visible_grid_while_typing_but_hides_on_focus_loss():
 def resident_harness(monkeypatch):
     # Portable owner-thread tests, including Windows-only dependencies.
     import sys
-    from maapetit.agent.item_labels import resident
+    from maapetit.agent.action.assist.item_labels import resident
 
     window = Mock(paused=False, editor=None, conflicts=set(), hover=False)
     window.pump.return_value = False
@@ -372,7 +373,7 @@ def test_closed_game_and_task_stopped_keep_cancellation_semantics(resident_harne
         assert closed.wait(3)
     finally:
         worker.close()
-    with pytest.raises(TaskStopped):
+    with pytest.raises(GameWindowClosed):
         worker.check()
     window.exists.return_value = True
     closed.clear()
@@ -401,7 +402,7 @@ def test_stop_during_atlas_loading_never_opens_window(resident_harness):
         checkpoint()
         pytest.fail("atlas loading continued after cancellation")
 
-    with patch("maapetit.agent.item_labels.resident.Matcher", side_effect=load):
+    with patch("maapetit.agent.action.assist.item_labels.resident.Matcher", side_effect=load):
         worker.start()
         try:
             assert entered.wait(3)
